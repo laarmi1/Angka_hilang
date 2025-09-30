@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tes Kecermatan Angka - Psikotes Polri</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        .loader {
+            border: 5px solid rgba(255, 255, 255, 0.2);
+            border-top: 5px solid #ffffff;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .option-letter.correct {
+            background-color: #22c55e; /* green-500 */
+        }
+        .option-letter.incorrect {
+            background-color: #ef4444; /* red-500 */
+        }
+        .option-letter.disabled {
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="bg-indigo-700 text-white flex items-center justify-center min-h-screen p-4">
+    <div id="gameContainer" class="w-full max-w-sm sm:max-w-md mx-auto text-center">
+
+        <!-- Timer -->
+        <div id="timerDisplay" class="text-4xl font-bold mb-6 h-10"></div>
+
+        <!-- Question Area -->
+        <div id="questionArea" class="hidden">
+            <div class="border-2 border-white rounded-lg">
+                <h2 id="kolomTitle" class="text-3xl font-semibold p-4">Kolom 1</h2>
+                <p id="questionTypeDisplay" class="text-indigo-200 text-lg -mt-2 pb-4"></p>
+                <!-- Options Grid -->
+                <div class="grid grid-cols-5 border-t-2 border-b-2 border-white divide-x-2 divide-white">
+                    <!-- Dynamically generated characters -->
+                </div>
+                <div id="optionsContainer" class="grid grid-cols-5 divide-x-2 divide-white">
+                    <!-- Dynamically generated letters -->
+                </div>
+            </div>
+
+            <!-- Main String Grid -->
+            <div class="border-2 border-white rounded-lg p-2 mt-8 inline-block">
+                 <div class="grid grid-cols-4">
+                    <div id="mainStringDisplay" class="col-span-4 text-4xl font-bold p-2 tracking-widest">5931</div>
+                    <!-- The letters below main string are just decorative -->
+                    <div class="text-2xl font-semibold p-1 border-t-2 border-r-2 border-white opacity-50">A</div>
+                    <div class="text-2xl font-semibold p-1 border-t-2 border-r-2 border-white opacity-50">B</div>
+                    <div class="text-2xl font-semibold p-1 border-t-2 border-r-2 border-white opacity-50">C</div>
+                    <div class="text-2xl font-semibold p-1 border-t-2 border-white opacity-50">D</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Start/End Screens -->
+        <div id="startScreen">
+             <h1 class="text-4xl font-bold text-white mb-4">Tes Kecermatan Karakter</h1>
+             <p class="text-indigo-200 mb-8">Temukan karakter pada baris atas yang TIDAK ADA pada baris bawah.</p>
+             <button id="startButton" class="bg-white text-indigo-700 font-bold py-3 px-8 rounded-lg shadow-lg hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-300 transition duration-300 text-xl">
+                Mulai Tes
+            </button>
+        </div>
+
+        <div id="endScreen" class="hidden">
+             <h1 id="endScreenTitle" class="text-4xl font-bold text-white mb-4">Tes Selesai!</h1>
+             <p class="text-indigo-200 mb-2 text-2xl">Skor Akhir Anda:</p>
+             <p id="finalScore" class="text-6xl font-black mb-8">0 / 10</p>
+             <button id="restartButton" class="bg-white text-indigo-700 font-bold py-3 px-8 rounded-lg shadow-lg hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-300 transition duration-300 text-xl">
+                Coba Lagi
+            </button>
+        </div>
+        
+        <div id="loader" class="loader hidden mx-auto"></div>
+    </div>
+
+    <script>
+        const gameContainer = document.getElementById('gameContainer');
+        const timerDisplay = document.getElementById('timerDisplay');
+        const questionArea = document.getElementById('questionArea');
+        const kolomTitle = document.getElementById('kolomTitle');
+        const questionTypeDisplay = document.getElementById('questionTypeDisplay');
+        const optionsContainer = document.getElementById('optionsContainer');
+        const mainStringDisplay = document.getElementById('mainStringDisplay');
+        const startScreen = document.getElementById('startScreen');
+        const endScreen = document.getElementById('endScreen');
+        const startButton = document.getElementById('startButton');
+        const restartButton = document.getElementById('restartButton');
+        const finalScore = document.getElementById('finalScore');
+        const loader = document.getElementById('loader');
+        const endScreenTitle = document.getElementById('endScreenTitle');
+        
+        // --- API Key ---
+        const API_KEY = "AIzaSyCaTJVV0lHBOau1FQ4Be-VSMSftFmJx0FQ";
+
+        let timer;
+        const TIME_LIMIT = 10;
+        let timeLeft = TIME_LIMIT;
+        let testData = null;
+        let gameActive = false;
+        
+        let score = 0;
+        let currentQuestion = 0;
+        const totalQuestions = 10;
+        let questionSet = [];
+        
+        // --- AI Question Generation ---
+        async function generateTestQuestions() {
+            const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${API_KEY}`;
+            const systemPrompt = "Anda adalah AI pembuat soal untuk tes kecermatan visual. Buat soal sesuai format JSON yang diminta.";
+            const userPrompt = `
+                Buatkan satu set berisi 10 soal untuk tes kecermatan visual dengan variasi tipe soal.
+                Untuk setiap soal, pilih secara acak SATU dari tipe berikut:
+                1. 'Angka': Karakter utama adalah 4 digit angka unik. Jawabannya adalah angka yang tidak ada.
+                2. 'Huruf Kapital': Karakter utama adalah 4 huruf kapital unik. Jawabannya adalah huruf kapital yang tidak ada.
+                3. 'Huruf Kecil': Karakter utama adalah 4 huruf kecil unik. Jawabannya adalah huruf kecil yang tidak ada.
+                4. 'Simbol': Karakter utama adalah 4 simbol unik dari ini: !@#$%&*?. Jawabannya adalah simbol yang tidak ada.
+                5. 'Alfanumerik': Karakter utama adalah 4 karakter alfanumerik (bisa huruf besar/kecil atau angka) unik. Jawabannya adalah karakter alfanumerik yang tidak ada.
+
+                Untuk setiap soal yang dibuat:
+                1. Buat sebuah 'mainString' yang terdiri dari 4 karakter unik dari tipe yang dipilih (contoh: '5931' atau 'RTFM' atau '!@$%').
+                2. Sertakan 'questionType' yang mendeskripsikan tipe soalnya (Contoh: "Angka Hilang", "Huruf Kapital Hilang").
+                3. Buat 5 'options' (A, B, C, D, E).
+                4. Empat dari 'options' ini harus karakter yang ada di dalam 'mainString'.
+                5. Satu dari 'options' ini harus berupa karakter unik dari set yang sama yang TIDAK ADA di dalam 'mainString'. Ini adalah jawaban yang benar.
+                6. Acak posisi kelima opsi tersebut.
+                7. Sediakan output dalam format JSON tunggal yang berisi sebuah key "questions" yang valuenya adalah array dari 10 objek soal.
+                Struktur setiap objek soal: { "mainString": "RTFM", "questionType": "Huruf Kapital Hilang", "options": [ {"letter": "A", "character": "R"}, ... ], "correctAnswer": "C" }.
+            `;
+            const questionSchema = {
+                type: "OBJECT",
+                properties: {
+                    mainString: { type: "STRING" },
+                    questionType: { type: "STRING" },
+                    options: {
+                        type: "ARRAY",
+                        items: {
+                            type: "OBJECT",
+                            properties: { 
+                                letter: { type: "STRING" }, 
+                                character: { type: "STRING" } 
+                            }, 
+                            required: ["letter", "character"]
+                        }
+                    },
+                    correctAnswer: { type: "STRING" }
+                }, 
+                required: ["mainString", "questionType", "options", "correctAnswer"]
+            };
+
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: { questions: { type: "ARRAY", items: questionSchema } }, required: ["questions"]
+                    }
+                }
+            };
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!response.ok) throw new Error(`API Error: ${response.status}`);
+                const result = await response.json();
+                const jsonText = result.candidates[0].content.parts[0].text;
+                const parsedJson = JSON.parse(jsonText);
+                return parsedJson.questions;
+            } catch (error) {
+                console.error("Error generating questions:", error);
+                return null;
+            }
+        }
+        
+        // --- UI and Game Logic ---
+        function renderTest() {
+            if (!testData) return;
+            kolomTitle.textContent = `Kolom ${currentQuestion}`;
+            questionTypeDisplay.textContent = testData.questionType;
+            mainStringDisplay.textContent = testData.mainString;
+            
+            const numbersRow = questionArea.querySelector('.grid.grid-cols-5.border-t-2');
+            numbersRow.innerHTML = '';
+            optionsContainer.innerHTML = '';
+
+            testData.options.forEach(opt => {
+                const charEl = document.createElement('div');
+                charEl.className = 'text-6xl font-black p-4';
+                charEl.textContent = opt.character;
+                numbersRow.appendChild(charEl);
+
+                const letterEl = document.createElement('div');
+                letterEl.className = 'option-letter text-4xl font-semibold p-2 cursor-pointer hover:bg-indigo-500 transition-colors duration-200';
+                letterEl.textContent = opt.letter;
+                letterEl.dataset.letter = opt.letter;
+                letterEl.onclick = () => handleAnswer(opt.letter);
+                optionsContainer.appendChild(letterEl);
+            });
+        }
+
+        function startTimer() {
+            timeLeft = TIME_LIMIT;
+            timerDisplay.textContent = `00:${timeLeft.toString().padStart(2, '0')}`;
+            clearInterval(timer);
+            timer = setInterval(() => {
+                timeLeft--;
+                timerDisplay.textContent = `00:${timeLeft.toString().padStart(2, '0')}`;
+                if (timeLeft <= 0) {
+                    processAnswer(false);
+                }
+            }, 1000);
+        }
+        
+        function loadNextQuestion() {
+            if (currentQuestion > totalQuestions) {
+                showFinalResult();
+                return;
+            }
+            
+            gameActive = false;
+            testData = questionSet[currentQuestion - 1];
+            
+            if (testData) {
+                renderTest();
+                questionArea.classList.remove('hidden');
+                startTimer();
+                gameActive = true;
+            } else {
+                showFinalResult(); 
+            }
+        }
+
+        async function startGame() {
+            score = 0;
+            currentQuestion = 1;
+            startScreen.classList.add('hidden');
+            endScreen.classList.add('hidden');
+            questionArea.classList.add('hidden');
+            
+            loader.classList.remove('hidden');
+            timerDisplay.classList.add('hidden');
+            
+            questionSet = await generateTestQuestions();
+
+            loader.classList.add('hidden');
+
+            if (questionSet && questionSet.length > 0) {
+                timerDisplay.classList.remove('hidden');
+                loadNextQuestion();
+            } else {
+                showApiError("Gagal memuat soal. Periksa Kunci API & koneksi internet Anda.");
+            }
+        }
+
+        function handleAnswer(selectedLetter) {
+            if (!gameActive) return;
+            processAnswer(selectedLetter === testData.correctAnswer, selectedLetter);
+        }
+
+        function processAnswer(isCorrect, selectedLetter = null) {
+            gameActive = false;
+            clearInterval(timer);
+            
+            document.querySelectorAll('.option-letter').forEach(el => {
+                el.classList.add('disabled');
+                if (el.dataset.letter === testData.correctAnswer) {
+                    el.classList.add('correct');
+                }
+            });
+
+            if (!isCorrect && selectedLetter) {
+                document.querySelector(`.option-letter[data-letter="${selectedLetter}"]`).classList.add('incorrect');
+            }
+            
+            if (isCorrect) {
+                score++;
+            }
+
+            setTimeout(() => {
+                currentQuestion++;
+                loadNextQuestion();
+            }, 1500);
+        }
+
+        function showApiError(message) {
+            questionArea.classList.add('hidden');
+            timerDisplay.classList.add('hidden');
+            loader.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+
+            endScreenTitle.textContent = "Terjadi Kesalahan";
+            finalScore.previousElementSibling.style.display = 'none';
+            finalScore.className = "text-xl font-normal text-indigo-200 mb-8";
+            finalScore.textContent = message;
+            restartButton.textContent = "Kembali";
+            
+            restartButton.onclick = () => {
+                endScreen.classList.add('hidden');
+                startScreen.classList.remove('hidden');
+                // Reset for next time
+                endScreenTitle.textContent = "Tes Selesai!";
+                finalScore.previousElementSibling.style.display = 'block';
+                finalScore.className = "text-6xl font-black mb-8";
+                restartButton.textContent = "Coba Lagi";
+                restartButton.onclick = startGame; 
+            };
+        }
+
+        function showFinalResult() {
+            questionArea.classList.add('hidden');
+            timerDisplay.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+            finalScore.textContent = `${score} / ${totalQuestions}`;
+        }
+        
+        startButton.addEventListener('click', startGame);
+        restartButton.addEventListener('click', startGame);
+
+    </script>
+</body>
+</html>
+
